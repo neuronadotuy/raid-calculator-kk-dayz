@@ -91,6 +91,18 @@ const doorTypes = {
   }
 };
 
+const doorImages = {
+  'Vanilla Gate (Wood)': '/images/vanilla-gate.png',
+  'Vanilla Gate (Metal)': '/images/vanilla-gate.png',
+  'BF Single Door (Wood)': '/images/bf-door.png',
+  'BF Single Door (Metal)': '/images/bf-door.png'
+};
+
+const materialImages = {
+  'Wood': '/images/Wood.png',
+  'Metal': '/images/Metal.png'
+};
+
 const ammoTypes = [
   { name: '5.45x39', image: '/images/Ammo_545x39.webp' },
   { name: '5.56x45', image: '/images/Ammo_556x45.webp' },
@@ -132,7 +144,8 @@ function App() {
         usedAmmo.push({ 
           type: ammoType, 
           count: ammoCount, 
-          requirement: requirements[ammoType] 
+          requirement: requirements[ammoType],
+          power: powerContribution
         });
       }
     });
@@ -141,14 +154,36 @@ function App() {
     if (totalPower >= 1 && usedAmmo.length > 1) {
       const doorsBreakable = Math.min(Math.floor(totalPower), 5);
       
-      // Figure out how much of each ammo gets used
-      const breakdown = usedAmmo.map(item => {
-        const amountForDoors = Math.min(item.count, doorsBreakable * item.requirement);
-        return {
-          type: item.type,
-          count: amountForDoors,
-          remaining: item.count - amountForDoors
-        };
+      // Optimally distribute ammo usage
+      // Sort by efficiency (doors per unit) - use most efficient first
+      const sortedAmmo = [...usedAmmo].sort((a, b) => 
+        (1 / a.requirement) - (1 / b.requirement)
+      );
+      
+      let doorsRemaining = doorsBreakable;
+      const breakdown = [];
+      
+      sortedAmmo.forEach(item => {
+        if (doorsRemaining > 0) {
+          const doorsThisCanCover = item.count / item.requirement;
+          const doorsToUseThisFor = Math.min(doorsThisCanCover, doorsRemaining);
+          const amountUsed = Math.ceil(doorsToUseThisFor * item.requirement);
+          
+          breakdown.push({
+            type: item.type,
+            count: amountUsed,
+            remaining: item.count - amountUsed
+          });
+          
+          doorsRemaining -= doorsToUseThisFor;
+        } else {
+          // Not needed for the doors, all remaining
+          breakdown.push({
+            type: item.type,
+            count: 0,
+            remaining: item.count
+          });
+        }
       });
 
       return {
@@ -207,8 +242,60 @@ function App() {
     return results;
   };
 
+  // Check for excess ammo (more than needed for 5 doors on any door type)
+  const checkExcessAmmo = () => {
+    // Find the door type where the user can break the most doors with their current inventory
+    let maxBreakingPower = 0;
+    let maxDoorType = null;
+    let maxDoorRequirements = null;
+    
+    Object.entries(doorTypes).forEach(([doorName, requirements]) => {
+      let totalPower = 0;
+      
+      // Calculate total breaking power for this door type
+      Object.entries(ammoInventory).forEach(([ammoType, ammoCount]) => {
+        if (ammoCount > 0 && requirements[ammoType]) {
+          totalPower += ammoCount / requirements[ammoType];
+        }
+      });
+      
+      if (totalPower > maxBreakingPower) {
+        maxBreakingPower = totalPower;
+        maxDoorType = doorName;
+        maxDoorRequirements = requirements;
+      }
+    });
+    
+    // If total breaking power exceeds 5 doors, show which items are excessive
+    if (maxBreakingPower > 5) {
+      const excessInfo = {
+        doorType: maxDoorType,
+        totalDoorsBreakable: maxBreakingPower.toFixed(1),
+        excessDoors: (maxBreakingPower - 5).toFixed(1),
+        items: []
+      };
+      
+      // List all ammo types being used
+      Object.entries(ammoInventory).forEach(([ammoType, ammoCount]) => {
+        if (ammoCount > 0 && maxDoorRequirements[ammoType]) {
+          const doorsThisCanBreak = (ammoCount / maxDoorRequirements[ammoType]).toFixed(1);
+          excessInfo.items.push({
+            type: ammoType,
+            count: ammoCount,
+            doorsBreakable: doorsThisCanBreak
+          });
+        }
+      });
+      
+      return excessInfo;
+    }
+    
+    return null;
+  };
+
   const raidResults = calculateRaidableTargets();
   const hasAmmo = Object.values(ammoInventory).some(count => count > 0);
+  const excessAmmo = checkExcessAmmo();
 
   return (
     <ThemeProvider theme={darkTheme}>
@@ -247,7 +334,9 @@ function App() {
                         objectFit: 'contain',
                         borderRadius: 1,
                         bgcolor: 'rgba(255,255,255,0.05)',
-                        p: 0.5
+                        p: 0.5,
+                        border: ammoInventory[ammoType.name] > 0 ? '2px solid #90caf9' : '2px solid transparent',
+                        transition: 'all 0.3s ease'
                       }}
                     />
                   )}
@@ -260,6 +349,18 @@ function App() {
                     onChange={(e) => handleAmmoChange(ammoType.name, e.target.value)}
                     InputProps={{
                       inputProps: { min: 0 }
+                    }}
+                    sx={{
+                      '& .MuiOutlinedInput-root': {
+                        bgcolor: ammoInventory[ammoType.name] > 0 ? 'rgba(144, 202, 249, 0.08)' : 'transparent',
+                        transition: 'all 0.3s ease',
+                        '&:hover': {
+                          bgcolor: ammoInventory[ammoType.name] > 0 ? 'rgba(144, 202, 249, 0.12)' : 'rgba(255,255,255,0.05)',
+                        },
+                        '&.Mui-focused': {
+                          bgcolor: 'rgba(144, 202, 249, 0.15)',
+                        }
+                      }
                     }}
                   />
                 </Box>
@@ -287,7 +388,9 @@ function App() {
                         objectFit: 'contain',
                         borderRadius: 1,
                         bgcolor: 'rgba(255,255,255,0.05)',
-                        p: 0.5
+                        p: 0.5,
+                        border: ammoInventory[explosive.name] > 0 ? '2px solid #f48fb1' : '2px solid transparent',
+                        transition: 'all 0.3s ease'
                       }}
                     />
                   )}
@@ -300,6 +403,18 @@ function App() {
                     onChange={(e) => handleAmmoChange(explosive.name, e.target.value)}
                     InputProps={{
                       inputProps: { min: 0 }
+                    }}
+                    sx={{
+                      '& .MuiOutlinedInput-root': {
+                        bgcolor: ammoInventory[explosive.name] > 0 ? 'rgba(244, 143, 177, 0.08)' : 'transparent',
+                        transition: 'all 0.3s ease',
+                        '&:hover': {
+                          bgcolor: ammoInventory[explosive.name] > 0 ? 'rgba(244, 143, 177, 0.12)' : 'rgba(255,255,255,0.05)',
+                        },
+                        '&.Mui-focused': {
+                          bgcolor: 'rgba(244, 143, 177, 0.15)',
+                        }
+                      }
                     }}
                   />
                 </Box>
@@ -319,18 +434,119 @@ function App() {
                 You don't have enough ammunition to break any doors. Check the requirements and add more ammo.
               </Alert>
             ) : (
-              <Grid container spacing={3}>
+              <>
+                {excessAmmo && (
+                  <Alert 
+                    severity="warning" 
+                    icon={false}
+                    sx={{ 
+                      mb: 3,
+                      border: '2px solid #ff9800',
+                      background: 'linear-gradient(135deg, rgba(255, 152, 0, 0.15) 0%, rgba(251, 140, 0, 0.1) 100%)',
+                      textAlign: 'center',
+                      '& .MuiAlert-message': {
+                        width: '100%'
+                      },
+                      '& .MuiAlert-icon': {
+                        fontSize: 32
+                      }
+                    }}
+                  >
+                    <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1, color: '#ffa726' }}>
+                      ⚠️ You're Carrying Too Much!
+                    </Typography>
+                    <Typography variant="body1" sx={{ mb: 1.5, fontWeight: 'bold' }}>
+                      Your combined inventory exceeds what's needed for 5 doors ({excessAmmo.doorType}).
+                    </Typography>
+                    <Typography variant="body2" sx={{ mb: 1 }}>
+                      Consider leaving some items behind to save inventory space:
+                    </Typography>
+                    <Box sx={{ mt: 1.5, display: 'inline-block', textAlign: 'left' }}>
+                      {excessAmmo.items.map((item, idx) => (
+                        <Typography key={idx} variant="body2" sx={{ mb: 0.5 }}>
+                          • {item.type}: {item.count} units (can break {item.doorsBreakable} doors alone)
+                        </Typography>
+                      ))}
+                    </Box>
+                  </Alert>
+                )}
+                <Grid container spacing={3}>
                 {raidResults.map((result) => (
                   <Grid item xs={12} md={6} key={result.doorType}>
-                    <Card elevation={2}>
+                    <Card 
+                      sx={{
+                        background: 'linear-gradient(135deg, rgba(45,45,45,0.9) 0%, rgba(35,35,35,0.95) 100%)',
+                        border: '1px solid rgba(144, 202, 249, 0.2)',
+                        transition: 'all 0.3s ease',
+                        '&:hover': {
+                          border: '1px solid rgba(144, 202, 249, 0.4)',
+                        }
+                      }}
+                    >
                       <CardContent>
-                        <Typography variant="h6" gutterBottom color="primary" sx={{ fontWeight: 'bold' }}>
-                          {result.doorType}
-                        </Typography>
-                        <Divider sx={{ my: 2 }} />
-                        
+                        <Box sx={{ display: 'flex', alignItems: 'center', pb: 1, justifyContent: 'center' }}>
+                          {doorImages[result.doorType] && (
+                            <Box
+                              component="img"
+                              src={doorImages[result.doorType]}
+                              alt={result.doorType}
+                              sx={{
+                                width: 60,
+                                height: 60,
+                                objectFit: 'contain',
+                                p: 1,
+                              }}
+                            />
+                          )}
+                          <Typography 
+                            variant="h6" 
+                            color="primary" 
+                            sx={{ 
+                              fontWeight: 'bold',
+                              flex: 1
+                            }}
+                          >
+                            {result.doorType}
+                          </Typography>
+                          {(() => {
+                            const material = result.doorType.includes('Wood') ? 'Wood' : 'Metal';
+                            return (
+                              <Box
+                                component="img"
+                                src={materialImages[material]}
+                                alt={material}
+                                sx={{
+                                  width: 40,
+                                  height: 40,
+                                  objectFit: 'contain',
+                                  borderRadius: 1,
+                                  bgcolor: 'rgba(255,255,255,0.05)',
+                                  p: 0.5,
+                                  border: material === 'Wood' ? '2px solid rgba(139, 69, 19, 0.5)' : '2px solid rgba(192, 192, 192, 0.5)'
+                                }}
+                              />
+                            );
+                          })()}
+                        </Box>
+                        <Divider sx={{ my: 2, borderColor: 'rgba(144, 202, 249, 0.2)' }} />
                         {result.options.map((option, idx) => (
-                          <Box key={idx} sx={{ mb: 2, p: 2, bgcolor: 'background.default', borderRadius: 1 }}>
+                          <Box 
+                            key={idx} 
+                            sx={{ 
+                              mb: 2, 
+                              p: 2.5, 
+                              background: option.isCombination 
+                                ? 'linear-gradient(135deg, rgba(255, 167, 38, 0.15) 0%, rgba(251, 140, 0, 0.1) 100%)'
+                                : 'linear-gradient(135deg, rgba(144, 202, 249, 0.1) 0%, rgba(66, 165, 245, 0.05) 100%)',
+                              borderRadius: 2,
+                              border: option.isCombination 
+                                ? '1px solid rgba(255, 167, 38, 0.3)'
+                                : '1px solid rgba(144, 202, 249, 0.2)',
+                              transition: 'all 0.2s ease',
+                              '&:hover': {
+                              }
+                            }}
+                          >
                             {option.isCombination ? (
                               // Combination option
                               <>
@@ -349,16 +565,38 @@ function App() {
                                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontWeight: 'bold' }}>
                                   Using all available ammo:
                                 </Typography>
-                                {option.breakdown.map((item, i) => (
-                                  <Typography key={i} variant="body2" color="text.secondary" sx={{ ml: 2 }}>
-                                    • {item.type}: {item.count} used ({item.remaining} left)
-                                  </Typography>
-                                ))}
+                                {option.breakdown.map((item, i) => {
+                                  const ammoImage = [...ammoTypes, ...explosiveTypes].find(a => a.name === item.type)?.image;
+                                  return (
+                                    <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 2, mb: 0.5 }}>
+                                      {ammoImage && (
+                                        <img 
+                                          src={ammoImage} 
+                                          alt={item.type} 
+                                          style={{ width: 24, height: 24, objectFit: 'contain' }}
+                                        />
+                                      )}
+                                      <Typography variant="body2" color="text.secondary">
+                                        {item.type}: {item.count} used ({item.remaining} left)
+                                      </Typography>
+                                    </Box>
+                                  );
+                                })}
                               </>
                             ) : (
                               // Single ammo type option
                               <>
                                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                                  {(() => {
+                                    const ammoImage = [...ammoTypes, ...explosiveTypes].find(a => a.name === option.ammoType)?.image;
+                                    return ammoImage ? (
+                                      <img 
+                                        src={ammoImage} 
+                                        alt={option.ammoType} 
+                                        style={{ width: 28, height: 28, objectFit: 'contain' }}
+                                      />
+                                    ) : null;
+                                  })()}
                                   <Chip 
                                     label={`${option.ammoType}`} 
                                     color="secondary" 
@@ -388,6 +626,7 @@ function App() {
                   </Grid>
                 ))}
               </Grid>
+              </>
             )}
           </Box>
         )}
