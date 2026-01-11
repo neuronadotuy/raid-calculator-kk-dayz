@@ -223,6 +223,10 @@ function App() {
             Enter your ammunition and explosives inventory below. The calculator will show what you can raid (max 5 doors per base).
           </Alert>
 
+          <Alert severity="warning" sx={{ mb: 3 }}>
+            Numbers are rough estimates, not exact. Use this as a guide - actual results may vary slightly in-game.
+          </Alert>
+
           <Typography variant="h5" gutterBottom sx={{ mt: 4, mb: 2 }}>
             Ammunition
           </Typography>
